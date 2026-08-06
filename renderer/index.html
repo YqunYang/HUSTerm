@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'">
+  <title>HUSTerm</title>
+  <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="app-header">
+      <div class="titlebar">
+        <div class="drag-region"></div>
+        <div class="brand"><span class="brand-mark"><i data-lucide="terminal-square"></i></span><strong>HUSTerm</strong></div>
+        <div class="window-caption">远程工作区</div>
+      </div>
+      <nav class="ribbon" aria-label="工具栏">
+        <button class="ribbon-button workspace-button selected" data-header-action="view"><i data-lucide="layout-dashboard"></i><span>工作区</span></button>
+        <span class="ribbon-divider"></span>
+        <button class="ribbon-button" data-header-action="session"><i data-lucide="monitor-plus"></i><span>新建连接</span></button>
+        <button class="ribbon-button" data-header-action="servers"><i data-lucide="server"></i><span>服务器</span></button>
+        <button class="ribbon-button" data-header-action="sessions"><i data-lucide="bookmark"></i><span>会话管理</span></button>
+        <button class="ribbon-button" data-header-action="files"><i data-lucide="folder-sync"></i><span>文件</span></button>
+        <button class="ribbon-button" data-terminal-action="split"><i data-lucide="columns-2"></i><span>分屏</span></button>
+        <span class="ribbon-divider"></span>
+        <button class="ribbon-button" data-header-action="tools"><i data-lucide="wrench"></i><span>工具箱</span></button>
+        <button class="ribbon-button" data-menu-action="macros"><i data-lucide="square-function"></i><span>宏</span></button>
+        <button class="ribbon-button" data-header-action="multi"><i data-lucide="radio-tower"></i><span>批量</span></button>
+        <button class="ribbon-button" data-header-action="tunnels"><i data-lucide="route"></i><span>隧道</span></button>
+        <span class="ribbon-spacer"></span>
+        <button class="ribbon-button compact-button xserver-button" data-header-action="xserver" title="X 服务器"><i data-lucide="app-window"></i><span>X11</span></button>
+        <button class="ribbon-button compact-button" id="about-button" title="帮助与关于"><i data-lucide="circle-help"></i><span>帮助</span></button>
+        <button class="ribbon-button compact-button" id="settings-button" title="设置"><i data-lucide="settings"></i><span>设置</span></button>
+        <button class="ribbon-button icon-only danger-action" data-header-action="exit" title="退出 HUSTerm" aria-label="退出 HUSTerm"><i data-lucide="power"></i></button>
+      </nav>
+    </header>
+
+    <main class="main-grid">
+      <aside class="sidebar">
+        <div class="sidebar-toolbar">
+          <div class="search-box"><i data-lucide="search"></i><input id="session-search" placeholder="快速查找" autocomplete="off"></div>
+          <button class="icon-button" id="add-folder-button" title="新建分组"><i data-lucide="folder-plus"></i></button>
+          <button class="icon-button" id="add-session-button" title="新建会话"><i data-lucide="plus"></i></button>
+        </div>
+        <div class="sidebar-segmented" role="tablist">
+          <button class="active" data-sidebar="sessions"><i data-lucide="folder-tree"></i><span>会话</span></button>
+          <button data-sidebar="favorites"><i data-lucide="star"></i><span>收藏</span></button>
+          <button data-sidebar="active"><i data-lucide="radio-tower"></i><span>活动</span></button>
+        </div>
+        <div id="session-tree" class="session-tree"></div>
+        <div class="sidebar-footer">
+          <span id="x11-status" class="status-chip"><i data-lucide="monitor-up"></i>X11</span>
+          <span id="ssh-status" class="status-chip"><i data-lucide="shield-check"></i>SSH</span>
+        </div>
+      </aside>
+
+      <div id="sidebar-resizer" class="pane-resizer sidebar-resizer" role="separator" aria-label="调整左侧栏宽度" aria-orientation="vertical" aria-valuemin="210" aria-valuemax="420" tabindex="0"></div>
+
+      <section class="content-area">
+        <div id="workspace-view" class="view active">
+          <div class="tab-strip">
+            <div id="tabs" class="tabs"></div>
+            <button class="icon-button tab-add" id="new-local-button" title="新建本地终端"><i data-lucide="plus"></i></button>
+          </div>
+          <div id="terminal-toolbar" class="terminal-toolbar hidden">
+            <div class="toolbar-group">
+              <button class="icon-button" data-terminal-action="reconnect" title="重新连接"><i data-lucide="refresh-cw"></i></button>
+              <button class="icon-button" data-terminal-action="duplicate" title="复制标签"><i data-lucide="copy-plus"></i></button>
+              <button class="icon-button" data-terminal-action="split" title="拆分终端"><i data-lucide="columns-2"></i></button>
+            </div>
+            <div class="toolbar-group terminal-search">
+              <i data-lucide="search"></i><input id="terminal-search-input" placeholder="查找输出"><button class="icon-button" data-terminal-action="find-previous" title="上一个"><i data-lucide="arrow-up"></i></button><button class="icon-button" data-terminal-action="find-next" title="下一个"><i data-lucide="arrow-down"></i></button>
+              <label class="search-option" title="区分大小写"><input id="search-case" type="checkbox"><span>Aa</span></label>
+              <label class="search-option" title="正则表达式"><input id="search-regex" type="checkbox"><span>.*</span></label>
+              <label class="search-option" title="全词匹配"><input id="search-word" type="checkbox"><span>词</span></label>
+            </div>
+            <div class="toolbar-spacer"></div>
+            <label class="toggle-label"><input type="checkbox" id="broadcast-toggle"><span>广播输入</span></label>
+            <button class="icon-button" id="terminal-record-button" data-terminal-action="record-macro" title="录制宏"><i data-lucide="circle-dot"></i></button>
+            <button class="icon-button" id="terminal-log-button" data-terminal-action="log" title="开始日志记录"><i data-lucide="file-clock"></i></button>
+            <button class="icon-button" data-terminal-action="save-output" title="保存终端输出"><i data-lucide="file-down"></i></button>
+            <button class="icon-button" data-terminal-action="print-output" title="打印终端输出"><i data-lucide="printer"></i></button>
+            <button class="icon-button" data-terminal-action="clear" title="清屏"><i data-lucide="eraser"></i></button>
+            <button class="icon-button" data-terminal-action="sftp" title="切换 SFTP 浏览器"><i data-lucide="folder-tree"></i></button>
+          </div>
+          <div id="workspace-body" class="workspace-body">
+            <div id="welcome" class="welcome">
+              <div class="welcome-header">
+                <span class="welcome-kicker">工作区</span>
+                <h1>欢迎回来</h1>
+                <p>选择一个会话继续工作</p>
+              </div>
+              <div class="quick-grid">
+                <button class="quick-action" data-quick="local"><i data-lucide="square-terminal"></i><span><strong>本地终端</strong><small>zsh / bash / fish</small></span><kbd>⌘T</kbd></button>
+                <button class="quick-action" data-quick="ssh"><i data-lucide="server"></i><span><strong>SSH</strong><small>远程终端与 SFTP</small></span><kbd>⌘N</kbd></button>
+                <button class="quick-action" data-quick="rdp"><i data-lucide="monitor"></i><span><strong>远程桌面</strong><small>RDP / VNC</small></span></button>
+                <button class="quick-action" data-quick="serial"><i data-lucide="usb"></i><span><strong>串口</strong><small>设备控制台</small></span></button>
+              </div>
+              <section class="recent-section"><div class="section-title"><h2>最近会话</h2><button class="text-button" id="show-all-sessions">查看全部</button></div><div id="recent-list" class="recent-list"></div></section>
+              <div id="capability-row" class="capability-row"></div>
+            </div>
+            <div id="terminal-stage" class="terminal-stage hidden"></div>
+            <div id="sftp-resizer" class="pane-resizer sftp-resizer hidden" role="separator" aria-label="调整文件管理宽度" aria-orientation="vertical" aria-valuemin="280" aria-valuemax="600" tabindex="0"></div>
+            <aside id="sftp-panel" class="sftp-panel hidden">
+              <div class="panel-header"><div><span class="eyebrow">文件工作区 · <b id="sftp-mode">跟随终端</b></span><strong id="sftp-host">选择 SSH/SFTP 会话</strong></div><div class="panel-header-actions"><button class="icon-button active" id="sftp-follow" aria-pressed="true" aria-label="跟随或锁定当前终端" data-tooltip="跟随或锁定当前终端"><i data-lucide="link"></i></button><button class="icon-button" id="close-sftp" aria-label="关闭文件工作区" data-tooltip="关闭文件工作区"><i data-lucide="x"></i></button></div></div>
+              <div class="path-bar"><button class="icon-button" id="sftp-up" aria-label="返回上一级目录" data-tooltip="返回上一级目录"><i data-lucide="arrow-up"></i></button><input id="sftp-path" value="/" autocomplete="off" spellcheck="false" aria-label="远程路径"><button class="icon-button" id="sftp-refresh" aria-label="刷新当前目录" data-tooltip="刷新当前目录"><i data-lucide="refresh-cw"></i></button><div id="sftp-path-completions" class="path-completions hidden" role="listbox"></div></div>
+              <div class="file-toolbar"><div class="file-actions"><button id="sftp-upload" aria-label="上传文件或文件夹" data-tooltip="上传文件或文件夹"><i data-lucide="upload"></i></button><button id="sftp-download" aria-label="下载选中项到本地" data-tooltip="下载选中项到本地"><i data-lucide="download"></i></button><button id="sftp-new-folder" aria-label="新建远程目录" data-tooltip="新建远程目录"><i data-lucide="folder-plus"></i></button><button id="sftp-new-file" aria-label="新建远程文件" data-tooltip="新建远程文件"><i data-lucide="file-plus"></i></button><button id="sftp-rename" aria-label="重命名选中项" data-tooltip="重命名选中项"><i data-lucide="pencil"></i></button><button id="sftp-chmod" aria-label="修改选中项权限" data-tooltip="修改选中项权限"><i data-lucide="shield-check"></i></button><button id="sftp-delete" aria-label="删除选中项" data-tooltip="删除选中项"><i data-lucide="trash-2"></i></button></div><span id="sftp-selection"></span></div>
+              <div id="sftp-progress" class="sftp-progress hidden" role="progressbar" aria-label="文件传输进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div><span></span></div>
+              <div class="file-head"><span>名称 <b id="sftp-count"></b></span><span>大小</span><span>修改时间</span></div>
+              <div id="sftp-files" class="file-list"><div class="empty-state">选择左侧服务器，或打开一个 SSH 终端</div></div>
+              <div id="sftp-drop-overlay" class="sftp-drop-overlay hidden"><i data-lucide="cloud-upload"></i><strong>上传到当前目录</strong><span>释放文件或文件夹开始传输</span></div>
+            </aside>
+          </div>
+        </div>
+
+        <div id="tunnels-view" class="view page-view">
+          <div class="page-heading"><div><span class="eyebrow">连接管理</span><h1>隧道管理</h1></div><button class="primary-button" id="add-tunnel"><i data-lucide="plus"></i>新建隧道</button></div>
+          <div class="metric-band"><div><span>运行中</span><strong id="running-tunnels">0</strong></div><div><span>已配置</span><strong id="total-tunnels">0</strong></div><div><span>监听范围</span><strong>Loopback</strong></div></div>
+          <div id="tunnel-list" class="data-table"></div>
+        </div>
+
+        <div id="multi-view" class="view page-view">
+          <div class="page-heading"><div><span class="eyebrow">远程任务</span><h1>批量执行</h1></div><button class="primary-button" id="run-multi"><i data-lucide="play"></i>执行命令</button></div>
+          <div class="multi-layout">
+            <section class="selection-panel"><div class="panel-title"><strong>目标会话</strong><button class="text-button" id="select-all-multi">全选</button></div><div id="multi-sessions" class="check-list"></div></section>
+            <section class="command-panel"><label>命令<textarea id="multi-command" rows="5" placeholder="uname -a"></textarea></label><div class="command-options"><label class="toggle-label"><input id="multi-confirm" type="checkbox" checked><span>执行前确认</span></label><label>并发数 <input id="multi-concurrency" type="number" value="4" min="1" max="16"></label></div><div id="multi-results" class="multi-results"></div></section>
+          </div>
+        </div>
+
+        <div id="tools-view" class="view page-view">
+          <div class="page-heading"><div><span class="eyebrow">实用工具</span><h1>工具箱</h1></div></div>
+          <div class="tool-tabs"><button class="active" data-tool="network">网络检查</button><button data-tool="servers">内置服务器</button><button data-tool="macros">宏</button><button data-tool="packages">软件包</button></div>
+          <div id="tool-network" class="tool-pane active">
+            <div class="form-row compact"><label>主机<input id="probe-host" value="localhost"></label><label>端口<input id="probe-port" type="number" value="22"></label><button class="primary-button" id="probe-button"><i data-lucide="scan-line"></i>探测</button><button class="secondary-button" id="ping-button"><i data-lucide="activity"></i>Ping</button><button class="secondary-button" id="netstat-button"><i data-lucide="list-tree"></i>Netstat</button></div>
+            <div class="form-row compact network-row"><label>起始端口<input id="scan-start" type="number" value="1"></label><label>结束端口<input id="scan-end" type="number" value="1024"></label><button class="primary-button" id="scan-ports-button"><i data-lucide="radar"></i>扫描端口</button></div>
+            <div class="form-row compact network-row"><label>MAC 地址<input id="wol-mac" placeholder="00:11:22:33:44:55"></label><label>广播地址<input id="wol-address" value="255.255.255.255"></label><button class="secondary-button" id="wol-button"><i data-lucide="power"></i>Wake-on-LAN</button></div>
+            <div id="probe-result" class="console-output">等待探测</div>
+          </div>
+          <div id="tool-servers" class="tool-pane"><div class="form-row compact"><label>服务<select id="server-kind"><option value="http">HTTP 文件服务器</option><option value="tftp">TFTP 服务器</option></select></label><label>端口<input id="server-port" type="number" value="8080"></label><label>目录<div class="input-action"><input id="server-root"><button id="choose-server-root" class="icon-button" title="选择目录"><i data-lucide="folder-open"></i></button></div></label><button class="primary-button" id="server-toggle"><i data-lucide="play"></i>启动</button></div><div id="server-output" class="console-output">服务未运行</div></div>
+          <div id="tool-macros" class="tool-pane"><div class="split-tools"><div><div class="panel-title"><strong>已保存宏</strong><button class="text-button" id="add-macro">新建</button></div><div id="macro-list" class="macro-list"></div></div><div><label>宏内容<textarea id="macro-content" rows="12" placeholder="命令；@sleep 500；@wait pattern 10000；@call 宏名称"></textarea></label><div class="macro-actions"><button class="secondary-button" id="record-macro"><i data-lucide="circle-dot"></i>录制当前终端</button><button class="primary-button" id="run-macro"><i data-lucide="play"></i>在当前终端执行</button></div></div></div></div>
+          <div id="tool-packages" class="tool-pane"><div id="package-status" class="package-grid"></div></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <section id="modal" class="modal" role="dialog" aria-modal="true"></section>
+  </div>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+  <div id="ui-tooltip" class="ui-tooltip hidden" role="tooltip"></div>
+
+  <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
+  <script src="../node_modules/lucide/dist/umd/lucide.js"></script>
+  <script src="paste-policy.js"></script>
+  <script src="macro-codec.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

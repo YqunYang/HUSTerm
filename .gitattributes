@@ -1,0 +1,10 @@
+* text=auto eol=lf
+
+*.png binary
+*.icns binary
+*.dmg binary
+*.zip binary
+
+*.sh text eol=lf
+*.swift text eol=lf
+*.plist text eol=lf

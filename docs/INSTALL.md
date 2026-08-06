@@ -1,0 +1,47 @@
+# Installation and Release Verification
+
+## Supported system
+
+- macOS 13 or newer
+- Apple Silicon: M1, M2, M3, or M4 family
+- Network access to the target services
+- XQuartz only when X11 forwarding is used
+
+HUSTerm is a macOS desktop application, not an iOS application. Intel Mac builds are not part of the `v1.0.0` release.
+
+## Install from DMG
+
+1. Download `HUSTerm-1.0.0-arm64.dmg` and `SHA256SUMS.txt` from the same GitHub release.
+2. Verify the checksum:
+
+   ```bash
+   shasum -a 256 HUSTerm-1.0.0-arm64.dmg
+   ```
+
+3. Open the DMG and drag HUSTerm into Applications.
+4. Open HUSTerm from Finder.
+
+## Install from ZIP
+
+1. Download and verify `HUSTerm-1.0.0-arm64.zip`.
+2. Extract it and move `HUSTerm.app` to Applications.
+3. Open HUSTerm from Finder.
+
+## Gatekeeper notice
+
+The `v1.0.0` community artifacts are ad-hoc signed but not Apple-notarized. If macOS blocks the first launch:
+
+1. Control-click or right-click HUSTerm in Finder and choose **Open**.
+2. Confirm **Open** in the system dialog.
+3. If required, open **System Settings > Privacy & Security** and explicitly allow HUSTerm.
+
+Do not disable Gatekeeper globally.
+
+## Optional dependencies
+
+- X11 forwarding requires [XQuartz](https://www.xquartz.org/). HUSTerm checks whether it is already installed before offering installation.
+- A Linux full desktop may require remote XFCE, TigerVNC, or x11vnc packages. HUSTerm explains the operation, reports installation progress, and asks for the remote account's `sudo` password only when required.
+
+## Uninstall
+
+Quit HUSTerm and move `/Applications/HUSTerm.app` to Trash. Application preferences and encrypted secrets remain in the macOS user-data directory so an upgrade does not erase sessions. Remove that data separately only when you intentionally want to erase all HUSTerm settings.

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Private security report
+    url: https://github.com/YqunYang/HUSTerm/security/advisories/new
+    about: Report vulnerabilities and sensitive security issues privately.

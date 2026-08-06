@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a reproducible HUSTerm problem without including private infrastructure data.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Never include passwords, private keys, server addresses, host fingerprints, exported sessions, or unredacted logs.
+  - type: input
+    id: version
+    attributes:
+      label: HUSTerm version
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS and Mac model
+      placeholder: macOS 15.6, MacBook Pro M3
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Terminal or tabs
+        - SSH or jump host
+        - File workspace or SFTP
+        - Remote desktop or X11
+        - Tunnel or batch execution
+        - Import or session management
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Use example hostnames and redact all private data.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Safety check
+      options:
+        - label: I removed credentials, keys, private hosts, fingerprints, paths, and sensitive logs.
+          required: true
