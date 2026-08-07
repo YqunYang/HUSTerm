@@ -49,10 +49,57 @@ test('shows HUSTerm usage, security, license, and developer information', async 
   assert.match(content, /配置跳板机/);
   assert.match(content, /共享剪贴板/);
   assert.match(content, /MIT License/);
-  assert.match(content, /版本 1\.0\.0/);
+  assert.match(content, /版本 1\.0\.1/);
   assert.doesNotMatch(content, /MobaXterm|Mobatek/i);
   await page.locator('#modal').getByRole('button', { name: '完成' }).click();
   await page.waitForSelector('#modal-backdrop', { state: 'hidden' });
+});
+
+test('explains macOS local network failures and opens the matching privacy settings', async t => {
+  const session = { id: 'lan-node', name: 'LAN Node', type: 'ssh', host: '192.168.3.22', port: 15556, username: 'root' };
+  const remoteOutputSession = { id: 'lan-output', name: 'LAN Output', type: 'ssh', host: '192.168.3.23', port: 22, username: 'root' };
+  const { application, page } = await launchHUSTerm(t, {}, { version: 2, sessions: [session, remoteOutputSession] });
+  await application.evaluate(({ ipcMain }) => {
+    globalThis.__hustermLocalNetworkSettingsOpened = 0;
+    ipcMain.removeHandler('terminal:open-ssh');
+    ipcMain.removeHandler('system:open-local-network-settings');
+    ipcMain.handle('terminal:open-ssh', (_event, options) => ({ id: options.id, pid: 4242, kind: 'ssh' }));
+    ipcMain.handle('system:open-local-network-settings', () => {
+      globalThis.__hustermLocalNetworkSettingsOpened += 1;
+      return true;
+    });
+  });
+
+  await page.locator('[data-session-id="lan-node"]').click();
+  await page.waitForSelector('.tab.active');
+  const tabId = await page.locator('.tab.active').getAttribute('data-tab-id');
+  await application.evaluate(({ BrowserWindow }, id) => {
+    const webContents = BrowserWindow.getAllWindows()[0].webContents;
+    webContents.send('terminal:data', { id, data: 'ssh: connect to host 192.168.3.22 port 15556: No route to host\r\n' });
+    webContents.send('terminal:exit', { id, exitCode: 255 });
+  }, tabId);
+
+  await page.getByRole('heading', { name: '无法访问局域网' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.terminal-pane .xterm-rows')?.textContent.includes('允许 HUSTerm'));
+  assert.match(await page.locator('.terminal-pane .xterm-rows').textContent(), /本地网络.*允许 HUSTerm/);
+  assert.match(await page.locator('#modal').textContent(), /192\.168\.3\.22/);
+  assert.match(await page.locator('#modal').textContent(), /VPN\/Tailscale/);
+  await page.getByRole('button', { name: '打开本地网络设置' }).click();
+  assert.equal(await application.evaluate(() => globalThis.__hustermLocalNetworkSettingsOpened), 1);
+  await page.getByRole('button', { name: '稍后处理' }).click();
+  await page.waitForSelector('#modal-backdrop', { state: 'hidden' });
+
+  await page.locator('[data-session-id="lan-output"]').click();
+  const secondTabId = await page.locator('.tab.active').getAttribute('data-tab-id');
+  await application.evaluate(({ BrowserWindow }, id) => {
+    const webContents = BrowserWindow.getAllWindows()[0].webContents;
+    webContents.send('terminal:data', { id, data: 'remote command output: No route to host\r\n' });
+    webContents.send('terminal:exit', { id, exitCode: 0 });
+  }, secondTabId);
+  const secondTerminal = page.locator(`.terminal-pane[data-tab-id="${secondTabId}"] .xterm-rows`);
+  await page.waitForFunction(id => document.querySelector(`.terminal-pane[data-tab-id="${id}"] .xterm-rows`)?.textContent.includes('退出码 0'), secondTabId);
+  assert.doesNotMatch(await secondTerminal.textContent(), /允许 HUSTerm/);
+  assert.equal(await page.locator('#modal-backdrop').isHidden(), true);
 });
 
 test('offers and starts the fixed XQuartz installer from the dependency panel', async t => {

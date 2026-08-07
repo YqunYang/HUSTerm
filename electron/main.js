@@ -946,6 +946,10 @@ function registerIpc() {
   });
   ipcMain.handle('system:open-path', (_event, target) => shell.openPath(path.resolve(target)));
   ipcMain.handle('system:reveal', (_event, target) => shell.showItemInFolder(path.resolve(target)));
+  ipcMain.handle('system:open-local-network-settings', () => {
+    if (process.platform !== 'darwin') return false;
+    return shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork');
+  });
 
   ipcMain.handle('data:export', async () => {
     const result = await dialog.showSaveDialog(mainWindow, { defaultPath: 'husterm-sessions.json' });

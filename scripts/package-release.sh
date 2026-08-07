@@ -33,6 +33,8 @@ entitlements_output="$(codesign -d --entitlements :- "$app_path" 2>/dev/null)"
 signature_output="$(codesign -dv --verbose=4 "$app_path" 2>&1)"
 [[ "$entitlements_output" == *'com.apple.security.cs.allow-jit'* ]] || { print -u2 'Packaged app is missing the JIT entitlement'; exit 1; }
 [[ "$signature_output" == *'runtime'* ]] || { print -u2 'Packaged app is missing the hardened runtime flag'; exit 1; }
+local_network_usage="$(plutil -extract NSLocalNetworkUsageDescription raw "$app_path/Contents/Info.plist" 2>/dev/null || true)"
+[[ -n "$local_network_usage" ]] || { print -u2 'Packaged app is missing NSLocalNetworkUsageDescription'; exit 1; }
 
 for notice in LICENSE THIRD_PARTY_NOTICES.md LICENSE.electron.txt LICENSES.chromium.html; do
   if [[ ! -f "$app_path/Contents/Resources/$notice" ]]; then

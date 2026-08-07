@@ -62,7 +62,10 @@ contextBridge.exposeInMainWorld('husterm', {
     openViewer: invoke('desktop:open-viewer'), viewerConfig: invoke('desktop:viewer-config'), viewerClose: invoke('desktop:viewer-close'),
     onLinuxInstallProgress: listen('desktop:linux-install-progress')
   },
-  system: { openUrl: invoke('system:open-url'), openPath: invoke('system:open-path'), reveal: invoke('system:reveal') },
+  system: {
+    openUrl: invoke('system:open-url'), openPath: invoke('system:open-path'), reveal: invoke('system:reveal'),
+    openLocalNetworkSettings: invoke('system:open-local-network-settings')
+  },
   data: { export: invoke('data:export'), import: invoke('data:import') },
   tab: { showContextMenu: send('tab:show-context-menu'), onCommand: listen('tab:command') },
   session: { showContextMenu: send('session:show-context-menu'), onCommand: listen('session:command') },

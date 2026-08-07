@@ -49,7 +49,8 @@ const state = {
   tabGroups: [],
   activeGroupId: null,
   xQuartzInstallPromise: null,
-  linuxDesktopProgress: null
+  linuxDesktopProgress: null,
+  localNetworkHelpShown: new Set()
 };
 
 function createTabGroup(tabIds = [], activeTab = tabIds[0] || null) {
@@ -162,6 +163,58 @@ function toast(message, type = 'info') {
 function showError(error) {
   console.error(error);
   toast(error?.message || String(error), 'error');
+}
+
+function localNetworkFailure(error, input) {
+  const policy = window.HUSTermLocalNetwork;
+  if (!policy?.isLocalNetworkAccessError(error) || !policy.localNetworkTarget(input)) return null;
+  return {
+    target: policy.localNetworkTarget(input),
+    guidance: policy.localNetworkGuidance(input),
+    message: policy.explainConnectionError(error, input)
+  };
+}
+
+function openLocalNetworkHelp(input) {
+  const policy = window.HUSTermLocalNetwork;
+  const target = policy?.localNetworkTarget(input);
+  if (!target || !$('#modal-backdrop').classList.contains('hidden')) return false;
+  openModal(`<div class="modal-header"><h2>无法访问局域网</h2><button type="button" class="icon-button" data-modal-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <p>HUSTerm 无法连接局域网目标 <code>${esc(target)}</code>。这可能是 macOS 尚未允许本地网络访问，也可能是当前网络或 VPN 没有到目标网段的路由。</p>
+      <ol><li>打开“系统设置 → 隐私与安全性 → 本地网络”，允许 HUSTerm。</li><li>返回 HUSTerm 后重新连接。</li><li>若已经允许，请确认 Mac 已接入对应局域网，或 VPN/Tailscale 已发布并接受目标网段路由。</li></ol>
+    </div>
+    <div class="modal-footer"><button type="button" class="secondary-button" data-modal-close>稍后处理</button><button type="button" class="primary-button" id="open-local-network-settings"><i data-lucide="settings"></i>打开本地网络设置</button></div>`);
+  $('#open-local-network-settings').addEventListener('click', () => api.system.openLocalNetworkSettings().catch(showError));
+  return true;
+}
+
+function showConnectionError(error, input, options = {}) {
+  const failure = localNetworkFailure(error, input);
+  if (!failure) {
+    showError(error);
+    return error?.message || String(error);
+  }
+  console.error(error);
+  toast(failure.guidance, 'error');
+  const key = options.key || failure.target;
+  if (options.modal !== false && !state.localNetworkHelpShown.has(key)) {
+    if (openLocalNetworkHelp(input)) state.localNetworkHelpShown.add(key);
+  }
+  return failure.message;
+}
+
+function addLocalNetworkSettingsAction(input) {
+  const footer = $('#linux-install-footer');
+  if (!footer || !window.HUSTermLocalNetwork?.localNetworkTarget(input) || $('#linux-local-network-settings')) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'primary-button';
+  button.id = 'linux-local-network-settings';
+  button.innerHTML = '<i data-lucide="settings"></i>打开本地网络设置';
+  button.addEventListener('click', () => api.system.openLocalNetworkSettings().catch(showError));
+  footer.append(button);
+  icons();
 }
 
 function formatSize(bytes) {
@@ -460,10 +513,11 @@ async function createTerminalTab({ name, session, opener, reopen, onExit, onClos
       renderSessions();
     } catch (error) {
       if (state.tabs.get(id) !== tab) return;
-      terminal.writeln(`\r\n\x1b[31mHUSTerm: ${error.message}\x1b[0m`);
+      const message = localNetworkFailure(error, session)?.message || error.message;
+      terminal.writeln(`\r\n\x1b[31mHUSTerm: ${message}\x1b[0m`);
       tab.status = 'error';
       renderSessions();
-      showError(error);
+      showConnectionError(error, session, { key: id });
       onOpenError?.(error);
     }
     renderTabs();
@@ -984,7 +1038,7 @@ async function openDesktopSession(session) {
     markRecent(session.id);
   } catch (error) {
     if (prepared?.tunnelId) await api.desktop.close(prepared.tunnelId).catch(() => {});
-    showError(error);
+    showConnectionError(error, session);
   }
 }
 
@@ -997,7 +1051,7 @@ async function openDesktopFromStoredSession(session, type) {
     markRecent(session.id);
   } catch (error) {
     if (prepared?.tunnelId) await api.desktop.close(prepared.tunnelId).catch(() => {});
-    showError(error);
+    showConnectionError(error, session);
   }
 }
 
@@ -1039,7 +1093,9 @@ async function openLinuxFullDesktop(session, sudoPassword, reuseProgress = false
   } catch (error) {
     if (prepared?.tunnelId) await api.desktop.close(prepared.tunnelId).catch(() => {});
     if (state.linuxDesktopProgress?.phase !== 'failed') {
-      finishLinuxDesktopProgress('failed', '安装或连接失败', error?.message || String(error));
+      const failure = localNetworkFailure(error, session);
+      finishLinuxDesktopProgress('failed', '安装或连接失败', failure?.message || error?.message || String(error));
+      if (failure) addLocalNetworkSettingsAction(session);
     } else {
       console.error(error);
     }
@@ -1295,11 +1351,11 @@ async function openSftpForSession(session, options = {}) {
     await loadSftp(state.sftp.path, generation);
   } catch (error) {
     if (generation !== state.sftp.generation) return;
-    showError(error);
+    const message = showConnectionError(error, session, { key: connectionId });
     $('#sftp-host').textContent = '连接失败';
     setSftpControlsDisabled(true);
     $('#sftp-count').textContent = '';
-    $('#sftp-files').innerHTML = `<div class="empty-state">${esc(error.message)}</div>`;
+    $('#sftp-files').innerHTML = `<div class="empty-state">${esc(message)}</div>`;
   }
 }
 
@@ -2180,8 +2236,22 @@ function bindUi() {
   $('#run-multi').addEventListener('click', runMulti);
   $('#select-all-multi').addEventListener('click', () => $$('#multi-sessions input').forEach(input => { input.checked = true; }));
   $$('.tool-tabs button').forEach(button => button.addEventListener('click', () => { $$('.tool-tabs button').forEach(item => item.classList.remove('active')); button.classList.add('active'); $$('.tool-pane').forEach(pane => pane.classList.toggle('active', pane.id === `tool-${button.dataset.tool}`)); }));
-  $('#probe-button').addEventListener('click', async () => { $('#probe-result').textContent = '探测中…'; try { const result = await api.network.probe({ host: $('#probe-host').value, port: Number($('#probe-port').value) }); $('#probe-result').textContent = `${result.host}:${result.port}\n状态: ${result.open ? 'OPEN' : 'CLOSED'}\n延迟: ${result.latency} ms${result.error ? `\n错误: ${result.error}` : ''}`; } catch (error) { showError(error); } });
-  $('#ping-button').addEventListener('click', async () => { $('#probe-result').textContent = 'Ping…'; try { $('#probe-result').textContent = await api.network.ping($('#probe-host').value); } catch (error) { $('#probe-result').textContent = error.message; } });
+  $('#probe-button').addEventListener('click', async () => {
+    const host = $('#probe-host').value;
+    $('#probe-result').textContent = '探测中…';
+    try {
+      const result = await api.network.probe({ host, port: Number($('#probe-port').value) });
+      const failure = result.error ? localNetworkFailure(result.error, host) : null;
+      $('#probe-result').textContent = `${result.host}:${result.port}\n状态: ${result.open ? 'OPEN' : 'CLOSED'}\n延迟: ${result.latency} ms${result.error ? `\n错误: ${failure?.message || result.error}` : ''}`;
+      if (failure) showConnectionError(result.error, host, { key: `probe:${host}` });
+    } catch (error) { showConnectionError(error, host, { key: `probe:${host}` }); }
+  });
+  $('#ping-button').addEventListener('click', async () => {
+    const host = $('#probe-host').value;
+    $('#probe-result').textContent = 'Ping…';
+    try { $('#probe-result').textContent = await api.network.ping(host); }
+    catch (error) { $('#probe-result').textContent = showConnectionError(error, host, { key: `ping:${host}` }); }
+  });
   $('#netstat-button').addEventListener('click', async () => { $('#probe-result').textContent = '读取网络连接…'; try { $('#probe-result').textContent = await api.network.netstat(); } catch (error) { showError(error); } });
   $('#scan-ports-button').addEventListener('click', async () => {
     $('#probe-result').textContent = '扫描端口…';
@@ -2221,6 +2291,15 @@ function bindBackend() {
     const tab = state.tabs.get(id);
     if (!tab) return;
     tab.status = 'closed';
+    const connectionFailed = exitCode === 255
+      && ['ssh', 'sftp'].includes(tab.session?.type)
+      && window.HUSTermLocalNetwork?.isSshConnectionAccessError(tab.outputBuffer);
+    const failure = connectionFailed ? localNetworkFailure(tab.outputBuffer, tab.session) : null;
+    if (failure && !tab.localNetworkHelpShown) {
+      tab.localNetworkHelpShown = true;
+      tab.terminal.writeln(`\r\n\x1b[1;33mHUSTerm: ${failure.guidance}\x1b[0m`);
+      showConnectionError(tab.outputBuffer, tab.session, { key: id });
+    }
     tab.terminal.writeln(`\r\n\x1b[90m[进程已结束，退出码 ${exitCode}]\x1b[0m`);
     renderTabs();
     renderSessions();

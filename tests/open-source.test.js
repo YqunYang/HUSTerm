@@ -31,7 +31,8 @@ test('ships no MobaXterm help link and excludes private release artifacts', () =
   assert.equal(renderer.includes('mobaxterm.mobatek.net'), false);
   assert.equal(/MobaXterm|Mobatek/i.test(renderer), false);
   assert.equal(/data-(?:menu|header)-action=["']help["']/.test(markup), false);
-  assert.equal(packageJson.version, '1.0.0');
+  assert.equal(packageJson.version, '1.0.1');
+  assert.match(packageJson.build.mac.extendInfo.NSLocalNetworkUsageDescription, /局域网 SSH、SFTP 和远程桌面/);
   assert.deepEqual(packageJson.build.extraResources, [
     { from: 'LICENSE', to: 'LICENSE' },
     { from: 'THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES.md' },

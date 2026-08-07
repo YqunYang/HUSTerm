@@ -1,6 +1,6 @@
 {
   "name": "husterm",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Open-source remote terminal, file transfer, tunneling, and desktop workspace for macOS",
   "author": "Yuqun Yang (杨钰群), HUST Institute of Medical Equipment Science and Engineering",
   "license": "MIT",
@@ -66,6 +66,9 @@
       "icon": "build/icon.icns",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "HUSTerm 需要访问本地网络，以连接您明确配置的局域网 SSH、SFTP 和远程桌面主机。"
+      },
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "target": [

@@ -11,6 +11,13 @@
 
 Use `user@host:port` for each jump host and separate multiple hops with commas. Confirm that the identity file is readable only by your macOS user and normally has mode `0600`. HUSTerm tries a reachable direct route first and falls back to the saved jump route.
 
+## A LAN or Tailscale host reports “No route to host”
+
+- Open **System Settings > Privacy & Security > Local Network** and enable HUSTerm. HUSTerm v1.0.1 declares this access and provides a settings shortcut when it detects a matching failure.
+- Quit and reopen HUSTerm after changing the permission, then retry the connection.
+- If HUSTerm is already enabled, verify that the Mac is on the correct LAN or that VPN/Tailscale is connected and advertises the target subnet.
+- Local Network permission only authorizes access; it cannot repair a missing route, firewall rule, incorrect address, or closed port.
+
 ## X11 reports that DISPLAY is unavailable
 
 Install XQuartz, then sign out of macOS and sign back in so the display environment is registered. HUSTerm still opens an ordinary SSH terminal when X11 is unavailable; only explicit X11 tools require a valid display.
