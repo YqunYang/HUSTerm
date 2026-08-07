@@ -955,6 +955,22 @@ test('starts an HTTP server only after it is reachable and then stops it', async
   }
 });
 
+test('polls until a slow HTTP child is reachable', async () => {
+  class FakeServerProcess extends EventEmitter {
+    constructor() { super(); this.pid = 17; this.stdout = new EventEmitter(); this.stderr = new EventEmitter(); }
+    kill() { this.killed = true; }
+  }
+  const child = new FakeServerProcess();
+  const manager = new ProcessManager(() => {}, () => '', () => '', { spawn: () => child });
+  let attempts = 0;
+  manager.probe = async () => ({ open: ++attempts === 3 });
+  const result = await manager.startServer({ id: 'slow-http', kind: 'http', port: 18080, root: os.tmpdir() });
+  assert.deepEqual(result, { id: 'slow-http', running: true, pid: 17 });
+  assert.equal(attempts, 3);
+  assert.equal(child.killed, undefined);
+  manager.stopServer('slow-http');
+});
+
 test('a stopped HTTP startup cannot delete a replacement server with the same id', async () => {
   class FakeServerProcess extends EventEmitter {
     constructor(pid) { super(); this.pid = pid; this.stdout = new EventEmitter(); this.stderr = new EventEmitter(); }
@@ -964,7 +980,8 @@ test('a stopped HTTP startup cannot delete a replacement server with the same id
   const manager = new ProcessManager(() => {}, () => '', () => '', {
     spawn: () => { const child = new FakeServerProcess(children.length + 1); children.push(child); return child; }
   });
-  manager.probe = async () => ({ open: true });
+  const probeResolvers = [];
+  manager.probe = () => new Promise(resolve => probeResolvers.push(resolve));
   const options = { id: 'same-http', kind: 'http', port: 18081, root: os.tmpdir() };
   const first = manager.startServer(options);
   const firstRejected = assert.rejects(first, /cancelled/);
@@ -973,6 +990,8 @@ test('a stopped HTTP startup cannot delete a replacement server with the same id
   manager.stopServer(options.id);
   const second = manager.startServer({ ...options, port: 18082 });
   children[0].emit('exit', 1);
+  probeResolvers[0]({ open: false });
+  probeResolvers[1]({ open: true });
   await firstRejected;
   const result = await second;
   assert.equal(result.pid, 2);

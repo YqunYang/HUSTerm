@@ -1098,27 +1098,32 @@ class ProcessManager {
       this.send('server:state', { id, running: false, code });
     });
     this.send('server:state', { id, running: false, connecting: true });
-    await new Promise(resolve => setTimeout(resolve, 350));
-    const currentServer = this.servers.get(id);
-    if (currentServer && currentServer !== child) {
-      child.kill();
-      throw new Error(`${kind.toUpperCase()} server start was cancelled`);
-    }
-    if (spawnError || exited) {
-      if (this.servers.get(id) === child) this.servers.delete(id);
-      throw spawnError || new Error(stderr.trim() || `${kind.toUpperCase()} server exited before becoming ready`);
-    }
-    if (this.servers.get(id) !== child) {
-      child.kill();
-      throw new Error(`${kind.toUpperCase()} server start was cancelled`);
-    }
     if (kind === 'http') {
-      const result = await this.probe({ host: '127.0.0.1', port, timeout: 1000 });
+      const deadline = Date.now() + 5000;
+      let listening = false;
+      while (!listening && Date.now() < deadline) {
+        if (this.servers.get(id) !== child) {
+          child.kill();
+          throw new Error('HTTP server start was cancelled');
+        }
+        if (spawnError || exited) {
+          this.servers.delete(id);
+          throw spawnError || new Error(stderr.trim() || 'HTTP server exited before becoming ready');
+        }
+        const remaining = deadline - Date.now();
+        const result = await this.probe({ host: '127.0.0.1', port, timeout: Math.max(50, Math.min(500, remaining)) });
+        listening = result.open;
+        if (!listening && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+      }
       if (this.servers.get(id) !== child) {
         child.kill();
         throw new Error('HTTP server start was cancelled');
       }
-      if (!result.open) {
+      if (spawnError || exited) {
+        this.servers.delete(id);
+        throw spawnError || new Error(stderr.trim() || 'HTTP server exited before becoming ready');
+      }
+      if (!listening) {
         child.kill();
         if (this.servers.get(id) === child) this.servers.delete(id);
         throw new Error(`HTTP server did not listen on port ${port}`);

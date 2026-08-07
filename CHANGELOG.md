@@ -9,6 +9,7 @@ All notable changes to HUSTerm are documented here. The project follows [Semanti
 - Declared macOS Local Network access so installed builds can request permission before connecting to private IPv4, IPv6, local DNS, and Tailscale targets.
 - Added actionable diagnostics for SSH, SFTP, remote desktop, Ping, and TCP probe failures caused by Local Network permission or a missing LAN/VPN route.
 - Added a direct shortcut to the macOS Local Network privacy settings and guidance that distinguishes permission failures from SSH authentication errors.
+- Made the embedded HTTP server wait for actual port readiness, avoiding startup failures on slower systems and CI runners.
 
 ## [1.0.0] - 2026-08-07
 
