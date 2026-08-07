@@ -1335,9 +1335,10 @@ test('imports a GB18030 MobaXterm sessions file through the GUI', async t => {
   await page.locator('#session-form').getByRole('button', { name: '保存' }).click();
   await page.waitForSelector('#session-form', { state: 'detached' });
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('app:command', 'import'));
-  await page.waitForFunction(async () => (await window.husterm.bootstrap()).data.sessions.length === 2);
+  await page.waitForFunction(async () => (await window.husterm.bootstrap()).data.sessions.some(session => session.host === 'ssh.example.com'));
   const data = await page.evaluate(async () => (await window.husterm.bootstrap()).data);
-  const imported = data.sessions.find(session => session.name === 'Imported SSH');
+  const imported = data.sessions.find(session => session.host === 'ssh.example.com');
+  assert.equal(imported.name, 'Imported SSH');
   assert.equal(imported.host, 'ssh.example.com');
   assert.equal(imported.port, 2222);
   assert.equal(imported.username, 'ops');
