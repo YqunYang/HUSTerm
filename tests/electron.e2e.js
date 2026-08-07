@@ -959,6 +959,8 @@ test('reviews an imported SSH session before opening it from the file workspace'
 test('resizes and persists the session sidebar and file workspace panes', async t => {
   const session = { id: 'resize-files', name: 'Resize Files', type: 'ssh', host: 'resize.example.com', username: 'ops' };
   const { application, page } = await launchHUSTerm(t, {}, { version: 2, sessions: [session] });
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 768));
+  await page.waitForFunction(() => window.innerWidth <= 1024);
   await application.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('terminal:open-ssh');
     ipcMain.handle('terminal:open-ssh', (_event, options) => ({ id: options.id, pid: 4242, kind: 'ssh' }));
@@ -985,13 +987,13 @@ test('resizes and persists the session sidebar and file workspace panes', async 
   assert.ok(sidebarAfter > sidebarBefore + 30);
 
   const sftpBefore = await page.locator('#sftp-panel').evaluate(element => element.getBoundingClientRect().width);
-  await dragBy(page.locator('#sftp-resizer'), -48);
+  await dragBy(page.locator('#sftp-resizer'), 48);
   const sftpAfter = await page.locator('#sftp-panel').evaluate(element => element.getBoundingClientRect().width);
-  assert.ok(sftpAfter > sftpBefore + 30, `expected file workspace resize (${sftpBefore} -> ${sftpAfter})`);
-  await page.waitForFunction(async () => {
+  assert.ok(sftpAfter < sftpBefore - 30, `expected file workspace resize (${sftpBefore} -> ${sftpAfter})`);
+  await page.waitForFunction(async maximum => {
     const settings = (await window.husterm.bootstrap()).data.settings;
-    return settings.sidebarWidth > 268 && settings.sftpWidth > 360;
-  });
+    return settings.sidebarWidth > 268 && settings.sftpWidth < maximum;
+  }, sftpBefore - 30);
   const persisted = await page.evaluate(async () => (await window.husterm.bootstrap()).data.settings);
 
   await page.reload();
@@ -1091,6 +1093,7 @@ test('opens PTYs and cycles through 2/4-way terminal layouts', async t => {
   assert.equal(await page.locator('.terminal-group').count(), 2);
   assert.deepEqual(await page.locator('.terminal-group-index').allTextContents(), ['1', '2']);
   assert.equal(await page.locator('.terminal-group-tabs').evaluateAll(headers => headers.every(header => header.getBoundingClientRect().height === 34)), true);
+  await page.waitForFunction(() => document.querySelectorAll('.terminal-group-tab-status.connected').length === 2);
   assert.equal(await page.locator('.terminal-group-tab-status.connected').count(), 2);
   await page.locator('.terminal-group').nth(1).locator('[data-group-tab]').click();
   assert.equal(await page.locator('.terminal-group').nth(1).evaluate(group => group.classList.contains('active')), true);
