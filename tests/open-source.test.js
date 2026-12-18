@@ -31,7 +31,10 @@ test('ships no MobaXterm help link and excludes private release artifacts', () =
   assert.equal(renderer.includes('mobaxterm.mobatek.net'), false);
   assert.equal(/MobaXterm|Mobatek/i.test(renderer), false);
   assert.equal(/data-(?:menu|header)-action=["']help["']/.test(markup), false);
-  assert.equal(packageJson.version, '1.0.1');
+  const lock = require('../package-lock.json');
+  assert.match(packageJson.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(lock.version, packageJson.version);
+  assert.equal(lock.packages[''].version, packageJson.version);
   assert.match(packageJson.build.mac.extendInfo.NSLocalNetworkUsageDescription, /局域网 SSH、SFTP 和远程桌面/);
   assert.deepEqual(packageJson.build.extraResources, [
     { from: 'LICENSE', to: 'LICENSE' },
@@ -59,7 +62,7 @@ test('wires bounded bidirectional text clipboard sync into the sandboxed noVNC v
   assert.match(preload, /desktop:clipboard-write/);
   assert.match(main, /desktopViewerConfigs\.has\(event\.sender\.id\)/);
   assert.match(main, /Clipboard text exceeds the 1 MiB limit/);
-  assert.match(markup, /id="clipboard">共享剪贴板/);
+  assert.match(markup, /id="clipboard"[^>]*>.*<span>共享剪贴板<\/span>/);
 });
 
 test('public text files contain no local identity or private keys', () => {

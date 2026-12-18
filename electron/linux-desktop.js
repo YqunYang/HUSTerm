@@ -145,10 +145,10 @@ function buildPhysicalLinuxDesktopCommand(port, token) {
     'password=$(LC_ALL=C tr -dc A-Za-z0-9 < /dev/urandom | head -c 8)',
     '(run_as_desktop x11vnc -storepasswd "$password" "$runtime/vnc.pass" >/dev/null)',
     'chmod 600 "$runtime/vnc.pass"',
-    // The SSH tunnel makes the viewer look local to x11vnc. Supply realistic
-    // WAN latency and favor interactive updates so framebuffer writes do not
-    // build up behind mouse and keyboard input on a jump-host connection.
-    'run_as_desktop x11vnc -display "$display" -auth "$auth" -localhost -rfbauth "$runtime/vnc.pass" -forever -shared -rfbport "$port" -noxdamage -nowf -noscr -fixscreen V=10 -wait 8 -defer 8 -wait_ui 1 -setdefer -1 -extra_fbur 2 -input_eagerly -speeds ,2500,45 -o "$runtime/x11vnc.log" </dev/null &',
+    // x11vnc's strtok parser skips empty fields. Explicitly leave its local
+    // framebuffer rate on auto (0), and set both link values to skip the
+    // synchronous network speed measurement during the initial update.
+    'run_as_desktop x11vnc -display "$display" -auth "$auth" -localhost -rfbauth "$runtime/vnc.pass" -forever -shared -rfbport "$port" -noxdamage -nowf -noscr -fixscreen V=10 -wait 8 -defer 8 -wait_ui 1 -setdefer -1 -extra_fbur 2 -input_eagerly -speeds 0,2500,45 -o "$runtime/x11vnc.log" </dev/null &',
     'service_pid=$!',
     'printf "%s\\n" "$service_pid" > "$runtime/x11vnc.pid"',
     'ready=no',

@@ -27,6 +27,8 @@ Install XQuartz, then sign out of macOS and sign back in so the display environm
 - A physical desktop requires an active Xorg seat. Wayland or a headless host may not expose one.
 - Allow HUSTerm to prepare the XFCE/TigerVNC virtual fallback when prompted.
 - The first connection may spend time installing packages or starting a new desktop. Follow the visible progress output rather than closing the task immediately.
+- Starting in 1.0.2 the viewer checks an idle desktop with a small image request. If a working viewer stops responding, it tries to reconnect once over the existing SSH tunnel. A still image alone does not trigger a reconnect.
+- If the SSH tunnel itself has ended (for example, after switching networks), restore your network or VPN and reopen the Linux desktop from the main window. If only input is disabled, check the **只读** (view-only) button; reconnecting preserves this setting.
 - Clipboard sharing is off by default and must be enabled from the viewer toolbar.
 
 ## macOS blocks the application

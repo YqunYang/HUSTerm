@@ -31,7 +31,7 @@ test('builds a bounded localhost-only Linux full desktop service for the active 
   assert.match(command, /-rfbport "\$port"/);
   assert.match(command, /-wait 8 -defer 8 -wait_ui 1 -setdefer -1/);
   assert.match(command, /-noxdamage -nowf -noscr -fixscreen V=10/);
-  assert.match(command, /-extra_fbur 2 -input_eagerly -speeds ,2500,45/);
+  assert.match(command, /-extra_fbur 2 -input_eagerly -speeds 0,2500,45 /);
   assert.match(command, /hd_mode=husterm-1600x900/);
   assert.match(command, /run_xrandr --output "\$display_output" --mode "\$hd_mode"/);
   assert.match(command, /run_xrandr --output "\$display_output" --mode "\$original_mode"/);

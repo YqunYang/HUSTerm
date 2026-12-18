@@ -11,8 +11,8 @@ async function launchHUSTerm(t, extraEnv = {}, initialData = null) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'husterm-e2e-'));
   if (initialData) fs.writeFileSync(path.join(userData, 'husterm.json'), JSON.stringify(initialData));
   const application = await electron.launch({
-    executablePath: require('electron'),
-    args: ['.'],
+    executablePath: process.env.HUSTERM_TEST_BINARY || require('electron'),
+    args: process.env.HUSTERM_TEST_BINARY ? [] : ['.'],
     cwd: projectRoot,
     env: { ...process.env, ...extraEnv, NODE_ENV: 'test', HUSTERM_TEST_USER_DATA: userData }
   });
@@ -49,11 +49,107 @@ test('shows HUSTerm usage, security, license, and developer information', async 
   assert.match(content, /配置跳板机/);
   assert.match(content, /共享剪贴板/);
   assert.match(content, /MIT License/);
-  assert.match(content, /版本 1\.0\.1/);
+  assert.ok(content.includes(`版本 ${require('../package.json').version}`));
   assert.doesNotMatch(content, /MobaXterm|Mobatek/i);
   await page.locator('#modal').getByRole('button', { name: '完成' }).click();
   await page.waitForSelector('#modal-backdrop', { state: 'hidden' });
 });
+
+async function openTestDesktop(t, quality, fullHD = false) {
+  const { peers, port } = await require('./vnc-fixture').startDesktopPeer(t, { fullHD });
+  const { application, page } = await launchHUSTerm(t, {}, { version: 2, sessions: [
+    { id: 'desktop-test', type: 'ssh', host: 'desktop.example.com', name: 'Linux · Lab 01' }
+  ] });
+  await application.evaluate(({ app }, port) => {
+    const load = process.getBuiltinModule('module').createRequire(`${app.getAppPath()}/package.json`);
+    const { ProcessManager } = load('./electron/process-manager');
+    ProcessManager.prototype.getDesktopEndpoint = function (id) {
+      globalThis.endDesktopTunnel = () => this.send('tunnel:state', { id, running: false, code: 255 });
+      return { host: '127.0.0.1', port, route: 'direct', sessionId: 'desktop-test' };
+    };
+  }, port);
+  const [viewer] = await Promise.all([
+    application.waitForEvent('window', { timeout: 8000 }),
+    page.evaluate(quality => window.husterm.desktop.openViewer({ tunnelId: 'test-peer', quality }), quality)
+  ]);
+  const ready = () => viewer.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 5000 });
+  await ready();
+  const canvas = viewer.locator('#screen canvas');
+  return { viewer, canvas, peers, application, ready };
+}
+
+test('Linux desktop accepts clicks without a second automatic full HD refresh', async t => {
+  const { viewer, canvas, peers, application } = await openTestDesktop(t, undefined, true);
+  const peer = peers[0];
+  const start = performance.now();
+  await canvas.click();
+  await viewer.waitForFunction(() => document.querySelector('#screen canvas').getContext('2d').getImageData(1, 1, 1, 1).data[0] === 214, null, { timeout: 3000 });
+  t.diagnostic(`first click to visible response (local fixture): ${Math.round(performance.now() - start)} ms`);
+  assert.equal(peer.clicks, 1);
+  // v1.0.2 unconditionally scheduled a second full frame after 750 ms.
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  t.diagnostic(`full screen requests: ${peer.fullFrames}`);
+  assert.equal(peer.fullFrames, 1, 'another full image was requested after the first click');
+  assert.equal(await viewer.locator('.title').textContent(), 'Linux · Lab 01');
+  assert.match(await viewer.locator('#status').textContent(), /直连.*1920.*1080/);
+  assert.equal(await viewer.locator('[data-quality].active').getAttribute('data-quality'), 'balanced');
+  if (process.env.HUSTERM_VIEWER_PREVIEW) await viewer.locator('.toolbar').screenshot({ path: path.join(process.env.HUSTERM_VIEWER_PREVIEW, 'wide.png') });
+  await viewer.locator('[data-quality="hd"]').click();
+  await viewer.locator('[data-quality="lossless"]').click();
+  await assertEventually(() => peer.fullFrames === 2, 'manual switch should repaint static content');
+  const desktopWindow = await application.browserWindow(viewer);
+  await desktopWindow.evaluate(win => win.setSize(720, 520));
+  await viewer.waitForFunction(() => window.innerWidth <= 720);
+  assert.ok(await viewer.locator('.toolbar').evaluate(el => el.scrollWidth <= el.clientWidth));
+  if (process.env.HUSTERM_VIEWER_PREVIEW) await viewer.locator('.toolbar').screenshot({ path: path.join(process.env.HUSTERM_VIEWER_PREVIEW, 'compact.png') });
+  await viewer.locator('#close').click();
+});
+
+test('Linux viewer paints a frame and sends input through the actual local bridge', async t => {
+  const { application, viewer, canvas, ready, peers } = await openTestDesktop(t, 'lossless');
+  assert.equal(await canvas.evaluate(el => el.getContext('2d').getImageData(1, 1, 1, 1).data[0]), 127);
+  await canvas.click();
+  await assertEventually(() => peers[0]?.clicks === 1, 'peer did not receive the first click');
+  assert.equal(peers.length, 1);
+  const first = peers[0];
+  assert.equal(first.encodings[0].find(id => id >= 0 && id !== 1), 16, 'explicit lossless starts with ZRLE');
+  const activeQuality = () => viewer.locator('[data-quality].active').getAttribute('data-quality', { timeout: 2000 });
+  assert.equal(await activeQuality(), 'lossless');
+  const lossless = peer => peer.encodings.some(list => list.find(id => id >= 0 && id !== 1) === 16);
+  await assertEventually(() => lossless(first), 'lossless encoding was not restored');
+  await viewer.locator('#view-only').click();
+  await viewer.locator('#scale').click();
+  if (process.env.HUSTERM_LONG_VNC_TEST === '1') {
+    await assertEventually(() => first.probes >= 2, 'no follow-up after healthy idle probe', 85000);
+    assert.equal(peers.length, 1, 'a static desktop was disconnected');
+    assert.equal(await activeQuality(), 'lossless', 'quality changed before the interruption');
+    first.stalled = true;
+  } else {
+    first.socket.destroy();
+  }
+  await assertEventually(() => peers.length === 2, 'viewer did not recover', first.stalled ? 65000 : 6000);
+  await ready();
+  assert.ok(first.socket.destroyed);
+  assert.equal(await canvas.count(), 1);
+  assert.equal(await viewer.locator('#view-only.active').count(), 1);
+  assert.equal(await viewer.locator('#scale.active').count(), 0);
+  assert.equal(await activeQuality(), 'lossless', 'quality changed during recovery');
+  await assertEventually(() => lossless(peers[1]), 'lost the requested encoding after reconnect');
+  await viewer.locator('#view-only').click();
+  await canvas.click();
+  await assertEventually(() => peers[1].clicks === 1, 'input failed after recovery');
+  await application.evaluate(() => globalThis.endDesktopTunnel());
+  await viewer.waitForSelector('#reconnect:disabled', { timeout: 3000 });
+  assert.match(await viewer.locator('#overlay').textContent(), /SSH 隧道已关闭/);
+  await viewer.locator('#close').click();
+  await assertEventually(() => peers.every(peer => peer.socket.destroyed), 'viewer left a TCP connection open');
+});
+
+async function assertEventually(predicate, message, timeout = 3000) {
+  const end = Date.now() + timeout;
+  while (!predicate() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(predicate(), message);
+}
 
 test('explains macOS local network failures and opens the matching privacy settings', async t => {
   const session = { id: 'lan-node', name: 'LAN Node', type: 'ssh', host: '192.168.3.22', port: 15556, username: 'root' };

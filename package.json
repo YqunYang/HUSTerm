@@ -1,6 +1,6 @@
 {
   "name": "husterm",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "Open-source remote terminal, file transfer, tunneling, and desktop workspace for macOS",
   "author": "Yuqun Yang (杨钰群), HUST Institute of Medical Equipment Science and Engineering",
   "license": "MIT",
@@ -85,7 +85,7 @@
     "lucide": "^0.468.0",
     "node-pty": "^1.0.0",
     "ssh2": "^1.16.0",
-    "ws": "^8.21.2"
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "electron": "^43.3.0",

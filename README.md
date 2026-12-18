@@ -10,7 +10,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/YqunYang/HUSTerm/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/YqunYang/HUSTerm/ci.yml?branch=main&style=flat-square&label=build" alt="CI 状态"></a>
   <a href="https://github.com/YqunYang/HUSTerm/releases"><img src="https://img.shields.io/github/v/release/YqunYang/HUSTerm?style=flat-square&color=0a84ff" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-1d1d1f?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-34c759?style=flat-square" alt="Apple Silicon arm64">
@@ -18,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载与安装"><strong>下载 v1.0.1</strong></a>&nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#下载与安装"><strong>下载 v1.0.3</strong></a>&nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="#核心能力">功能</a>&nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="#快速开始">快速开始</a>&nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="#文档">文档</a>&nbsp;&nbsp;·&nbsp;&nbsp;
@@ -32,7 +31,7 @@
 HUSTerm 把日常远程运维中分散的终端、服务器会话、SFTP 文件、SSH 隧道和远程桌面整合进同一个 macOS 工作区。连接配置只维护一次，终端、文件面板和桌面控制都能复用相同的认证与跳板链路。
 
 > [!NOTE]
-> 当前稳定版为 **v1.0.1**，支持 macOS 13+ 和 Apple Silicon（M1/M2/M3/M4）。暂未提供 Intel Mac、Windows、Linux 或 iOS 客户端。
+> **[v1.0.3](https://github.com/YqunYang/HUSTerm/releases/tag/v1.0.3) · Linux 远程桌面更新**　减少刚进入桌面时的等待，连接失去响应后可自动尝试恢复。支持 macOS 13+ 的 Apple Silicon Mac。
 
 ## 核心能力
 
@@ -63,17 +62,17 @@ HUSTerm 把日常远程运维中分散的终端、服务器会话、SFTP 文件�
 ## 下载与安装
 
 <p align="center">
-  <a href="https://github.com/YqunYang/HUSTerm/releases/download/v1.0.1/HUSTerm-1.0.1-arm64.dmg"><img src="https://img.shields.io/badge/下载-DMG-0a84ff?style=for-the-badge&logo=apple&logoColor=white" alt="下载 HUSTerm DMG"></a>
-  <a href="https://github.com/YqunYang/HUSTerm/releases/download/v1.0.1/HUSTerm-1.0.1-arm64.zip"><img src="https://img.shields.io/badge/下载-ZIP-34c759?style=for-the-badge" alt="下载 HUSTerm ZIP"></a>
-  <a href="https://github.com/YqunYang/HUSTerm/releases/download/v1.0.1/SHA256SUMS.txt"><img src="https://img.shields.io/badge/校验-SHA--256-5856d6?style=for-the-badge" alt="下载 SHA-256 校验文件"></a>
+  <a href="https://github.com/YqunYang/HUSTerm/releases/download/v1.0.3/HUSTerm-1.0.3-arm64.dmg"><img src="https://img.shields.io/badge/下载-DMG-0a84ff?style=for-the-badge&logo=apple&logoColor=white" alt="下载 HUSTerm DMG"></a>
+  <a href="https://github.com/YqunYang/HUSTerm/releases/download/v1.0.3/HUSTerm-1.0.3-arm64.zip"><img src="https://img.shields.io/badge/下载-ZIP-34c759?style=for-the-badge" alt="下载 HUSTerm ZIP"></a>
+  <a href="https://github.com/YqunYang/HUSTerm/releases/download/v1.0.3/SHA256SUMS.txt"><img src="https://img.shields.io/badge/校验-SHA--256-5856d6?style=for-the-badge" alt="下载 SHA-256 校验文件"></a>
 </p>
 
-1. 下载 DMG，打开后将 HUSTerm 拖入“应用程序”。
+1. 下载 DMG，打开后将 HUSTerm 拖入“应用程序”。升级时请先退出旧版，再选择“替换”。
 2. 首次启动时，在 Finder 中右键 HUSTerm 并选择“打开”。
 3. 连接局域网或 Tailscale 主机时，在 macOS 的本地网络权限提示中选择“允许”。
 
 > [!IMPORTANT]
-> v1.0.1 修复了安装版未声明 macOS 本地网络访问、导致局域网 SSH/SFTP/远程桌面可能报告 `No route to host` 的问题。若曾拒绝权限，请前往“系统设置 > 隐私与安全性 > 本地网络”启用 HUSTerm。
+> 若曾拒绝本地网络权限，请前往“系统设置 > 隐私与安全性 > 本地网络”启用 HUSTerm。
 
 当前社区包使用 ad-hoc 签名，未经 Apple 公证。请勿为了运行 HUSTerm 全局关闭 Gatekeeper；校验方法和完整安装说明见 [安装与校验](docs/INSTALL.md)。
 
@@ -89,6 +88,10 @@ HUSTerm 把日常远程运维中分散的终端、服务器会话、SFTP 文件�
 HUSTerm 会自动检查远端图形环境：存在活动 Xorg 桌面时镜像物理桌面；无显示器、Wayland 或没有可捕获桌面时，可准备独立的 XFCE/TigerVNC 虚拟桌面。VNC 服务只监听远端回环地址，并通过 SSH 或跳板机转发，不直接暴露到公网。
 
 首次安装远程桌面组件可能需要服务器 `sudo` 权限，安装过程会持续显示进度和输出。
+
+查看器默认使用「均衡」，不再在打开后重复传输整屏。网络较慢时可切换「流畅」，查看文字或图像细节时可切换「高清」或「无损」。工具栏会显示会话名、直连或跳板路径和分辨率。
+
+如果桌面失去响应，查看器会通过现有 SSH 隧道尝试重连一次，并保留画质、缩放与只读设置。如果隧道已经关闭，请恢复网络后从主窗口重新打开桌面。
 
 ## 安全设计
 

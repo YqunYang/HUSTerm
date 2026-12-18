@@ -1,12 +1,11 @@
 # HUSTerm
 
-[![CI](https://github.com/YqunYang/HUSTerm/actions/workflows/ci.yml/badge.svg)](https://github.com/YqunYang/HUSTerm/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/YqunYang/HUSTerm)](https://github.com/YqunYang/HUSTerm/releases)
 [![License](https://img.shields.io/github/license/YqunYang/HUSTerm)](../LICENSE)
 
 HUSTerm is an open-source remote operations workspace for macOS. It combines terminal sessions, multi-hop SSH, SFTP file management, tunnels, batch execution, X11, and remote desktop workflows in one application.
 
-Current stable release: `v1.0.1`.
+Current stable release: [v1.0.3](https://github.com/YqunYang/HUSTerm/releases/tag/v1.0.3). The Linux desktop viewer now starts in balanced mode without a second automatic full-screen refresh. If a working desktop stops responding, it tries to reconnect once over the existing SSH tunnel.
 
 Officially supported: macOS 13 or newer on Apple Silicon. HUSTerm is not an iOS application. Intel Mac, Windows, and Linux clients are not currently tested or supported.
 
@@ -29,7 +28,7 @@ Officially supported: macOS 13 or newer on Apple Silicon. HUSTerm is not an iOS 
 
 Download the arm64 DMG or ZIP from GitHub Releases. Move HUSTerm to Applications, then open it from Finder.
 
-The `v1.0.1` community build is ad-hoc signed and is not Apple-notarized. On first launch, macOS may require an explicit approval from Finder's **Open** command or **System Settings > Privacy & Security**. When connecting to a private LAN or Tailscale target, also allow HUSTerm under **Privacy & Security > Local Network**. See [INSTALL.md](INSTALL.md).
+The community build is ad-hoc signed and is not Apple-notarized. On first launch, macOS may require an explicit approval from Finder's **Open** command or **System Settings > Privacy & Security**. When connecting to a private LAN or Tailscale target, also allow HUSTerm under **Privacy & Security > Local Network**. See [INSTALL.md](INSTALL.md).
 
 ## Develop
 

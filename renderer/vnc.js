@@ -1,19 +1,21 @@
 import RFB from '../node_modules/@novnc/novnc/core/rfb.js';
 import { encodings } from '../node_modules/@novnc/novnc/core/encodings.js';
+import { createDesktopWatchdog, desktopEncodingProfile, prioritizeDesktopEncodings } from './vnc-session.mjs';
 
 const screen = document.querySelector('#screen');
 const status = document.querySelector('#status');
 const overlay = document.querySelector('#overlay');
-const qualityProfiles = {
-  smooth: { qualityLevel: 4, compressionLevel: 1, encoding: 'tight' },
-  balanced: { qualityLevel: 6, compressionLevel: 3, encoding: 'tight' },
-  hd: { qualityLevel: 9, compressionLevel: 6, encoding: 'tight' },
-  lossless: { qualityLevel: 9, compressionLevel: 6, encoding: 'zrle' }
-};
+const qualityButtons = document.querySelectorAll('[data-quality]');
 let config;
 let rfb;
+let active;
 let selectedQuality = 'balanced';
-let firstFrameSeen = false;
+let scaleViewport = true;
+let viewOnly = false;
+let retryTimer;
+let retryUsed = false;
+let safeMode = false;
+let tunnelEnded = false;
 let lastClipboardText = null;
 let clipboardSharing = false;
 let clipboardPollQueued = false;
@@ -22,50 +24,70 @@ let pendingRemoteClipboard = null;
 let clipboardQueue = Promise.resolve();
 const MAX_CLIPBOARD_BYTES = 1024 * 1024;
 const sendClientEncodings = RFB.messages.clientEncodings;
+const encodingBySocket = new WeakMap();
 
-RFB.messages.clientEncodings = (socket, values) => {
-  const encoding = selectedQuality === 'lossless' && !firstFrameSeen ? 'tight' : qualityProfiles[selectedQuality]?.encoding;
-  if (encoding !== 'zrle') return sendClientEncodings(socket, values);
-  const preferred = [
-    encodings.encodingCopyRect, encodings.encodingZRLE, encodings.encodingHextile,
-    encodings.encodingZlib, encodings.encodingRaw
-  ];
-  const preferredSet = new Set(preferred);
-  const reordered = [...preferred.filter(value => values.includes(value)), ...values.filter(value => !preferredSet.has(value))];
-  return sendClientEncodings(socket, reordered);
-};
+RFB.messages.clientEncodings = (socket, values) => sendClientEncodings(socket,
+  prioritizeDesktopEncodings(values, encodingBySocket.get(socket), encodings));
 
 function setStatus(value, error = false) {
+  document.body.dataset.state = error ? 'error' : value.startsWith('已连接') ? 'connected' : 'connecting';
   status.textContent = value;
-  status.style.color = error ? '#ef7d83' : '#9aa8ad';
+}
+
+function setPressed(button, pressed) {
+  button.classList.toggle('active', pressed);
+  button.setAttribute('aria-pressed', String(pressed));
 }
 
 function configureQuality() {
-  if (!rfb) return;
-  const profile = qualityProfiles[selectedQuality];
-  rfb.qualityLevel = profile.qualityLevel;
-  rfb.compressionLevel = selectedQuality === 'lossless' && !firstFrameSeen ? 2 : profile.compressionLevel;
+  if (!active) return;
+  const profile = desktopEncodingProfile(selectedQuality, safeMode);
+  if (rfb.qualityLevel === profile.quality && rfb.compressionLevel === profile.compression && encodingBySocket.get(rfb._sock) === profile.encoding) return;
+  encodingBySocket.set(rfb._sock, profile.encoding);
+  // Both setters in noVNC immediately send SetEncodings when connected.
+  // Set the two fields together so the peer only sees one complete profile.
+  rfb._qualityLevel = profile.quality;
+  rfb._compressionLevel = profile.compression;
   if (rfb._rfbConnectionState === 'connected') rfb._sendEncodings();
 }
 
-function finishFirstFrame(connection) {
-  if (firstFrameSeen || rfb !== connection) return;
-  firstFrameSeen = true;
-  Promise.resolve(connection._display?.flush?.()).catch(() => {}).then(() => new Promise(resolve => requestAnimationFrame(resolve))).then(() => {
-    if (rfb !== connection) return;
-    overlay.classList.add('hidden');
-    const canvas = screen.querySelector('canvas');
-    const route = config.route === 'direct' ? '直连' : '跳板';
-    setStatus(`已连接 ${canvas?.width || 0}x${canvas?.height || 0} · ${route}`);
-    configureQuality();
-  });
+function requestManualQualityRefresh(session) {
+  clearTimeout(session.refreshTimer);
+  if (!session.firstFrame || !session.manualRefresh) return;
+  // Only a deliberate switch to higher quality repaints static pixels. All
+  // startup modes negotiate their final profile before requesting any pixels.
+  session.refreshTimer = setTimeout(() => {
+    if (active !== session) return;
+    session.manualRefresh = false;
+    const { connection } = session;
+    RFB.messages.fbUpdateRequest(connection._sock, false, 0, 0, connection._display.width, connection._display.height);
+  }, 500);
 }
 
-function observeFirstFrame(connection) {
+function observeFrames(session, connection) {
+  let frameHasPixels = false;
+  const handleDataRect = connection._handleDataRect.bind(connection);
+  connection._handleDataRect = () => {
+    const complete = handleDataRect();
+    if (complete && connection._FBU.width > 0 && connection._FBU.height > 0) frameHasPixels = true;
+    return complete;
+  };
   const originalFramebufferUpdate = connection._framebufferUpdate.bind(connection);
   connection._framebufferUpdate = (...args) => {
     const complete = originalFramebufferUpdate(...args);
-    if (complete && connection._FBU?.rects === 0) finishFirstFrame(connection);
+    if (!complete || !frameHasPixels) return complete;
+    frameHasPixels = false;
+    connection._display.flush().then(() => {
+      if (active !== session) return;
+      session.watchdog.frame();
+      if (session.firstFrame) return;
+      session.firstFrame = true;
+      overlay.classList.add('hidden');
+      const route = config.route === 'direct' ? '直连' : '跳板';
+      setStatus(`已连接 · ${route} · ${connection._display.width} × ${connection._display.height}`);
+      if (!viewOnly && document.activeElement === document.body) connection.focus({ preventScroll: true });
+      if (session.manualRefresh) requestManualQualityRefresh(session);
+    });
     return complete;
   };
 }
@@ -79,10 +101,11 @@ function flushRemoteClipboard() {
   remoteClipboardQueued = true;
   clipboardQueue = clipboardQueue.then(async () => {
     const text = pendingRemoteClipboard;
+    const connection = rfb;
     pendingRemoteClipboard = null;
-    if (!clipboardSharing || !clipboardTextAllowed(text)) return;
+    if (!connection || !clipboardSharing || !clipboardTextAllowed(text)) return;
     await window.hustermVnc.clipboardWrite(text);
-    lastClipboardText = text;
+    if (rfb === connection) lastClipboardText = text;
   }).catch(() => {}).finally(() => {
     remoteClipboardQueued = false;
     if (pendingRemoteClipboard !== null) flushRemoteClipboard();
@@ -91,7 +114,7 @@ function flushRemoteClipboard() {
 
 function receiveRemoteClipboard(event) {
   const text = event.detail?.text;
-  if (!clipboardSharing || !clipboardTextAllowed(text)) return;
+  if (rfb !== this || !clipboardSharing || !clipboardTextAllowed(text)) return;
   pendingRemoteClipboard = text;
   flushRemoteClipboard();
 }
@@ -101,80 +124,163 @@ async function sendLocalClipboard() {
   clipboardPollQueued = true;
   clipboardQueue = clipboardQueue.then(async () => {
     if (!clipboardSharing || !document.hasFocus() || !rfb || rfb._rfbConnectionState !== 'connected') return;
+    const connection = rfb;
     const text = await window.hustermVnc.clipboardRead();
-    if (!clipboardTextAllowed(text) || text === lastClipboardText) return;
-    rfb.clipboardPasteFrom(text);
+    if (rfb !== connection || !clipboardSharing || !document.hasFocus() || !clipboardTextAllowed(text) || text === lastClipboardText) return;
+    connection.clipboardPasteFrom(text);
     lastClipboardText = text;
   }).catch(() => {}).finally(() => { clipboardPollQueued = false; });
   await clipboardQueue;
 }
 
-function connect() {
-  if (!config?.wsUrl) throw new Error('查看器连接配置不可用');
-  if (rfb) {
-    try { rfb.disconnect(); } catch {}
+function retireConnection() {
+  if (!active) return;
+  const { connection, watchdog, refreshTimer } = active;
+  active = null;
+  rfb = null;
+  pendingRemoteClipboard = null;
+  watchdog.stop();
+  clearTimeout(refreshTimer);
+  if (['connecting', 'connected'].includes(connection._rfbConnectionState)) connection.disconnect();
+}
+
+function connectionFailed(session, message, mayRetry = true) {
+  if (active !== session) return;
+  const retry = mayRetry && session.firstFrame && !retryUsed;
+  retireConnection();
+  overlay.classList.remove('hidden');
+  if (retry) {
+    retryUsed = true;
+    // A renderer stall can originate in an asynchronously decoded H.264
+    // frame. The recovery connection falls back to non-video encodings.
+    if (message === '远程桌面未响应') safeMode = true;
+    overlay.textContent = `${message}，正在重连…`;
+    setStatus('正在重连…');
+    retryTimer = setTimeout(connect, 750);
+  } else {
+    overlay.textContent = `${message}。可点击「重连」；若仍无法连接，请从主窗口重新打开桌面。`;
+    setStatus(message, true);
   }
+}
+
+function showTunnelEnded() {
+  tunnelEnded = true;
+  clearTimeout(retryTimer);
+  retireConnection();
+  overlay.classList.remove('hidden');
+  overlay.textContent = 'SSH 隧道已关闭，请从主窗口重新打开桌面。';
+  setStatus('SSH 隧道已关闭', true);
+  document.querySelector('#reconnect').disabled = true;
+}
+
+function connect() {
+  if (tunnelEnded) return;
+  clearTimeout(retryTimer);
+  retireConnection();
   overlay.classList.remove('hidden');
   overlay.textContent = '正在建立远程桌面连接...';
   setStatus('正在连接...');
-  firstFrameSeen = false;
-  rfb = new RFB(screen, config.wsUrl, { credentials: { password: config.password || '' } });
-  observeFirstFrame(rfb);
-  rfb.scaleViewport = true;
-  rfb.resizeSession = false;
-  rfb.showDotWhenNoCursor = true;
-  rfb.viewOnly = false;
+  let connection;
+  try {
+    if (!config?.wsUrl) throw new Error('查看器连接配置不可用');
+    connection = new RFB(screen, config.wsUrl, { credentials: { password: config.password || '' } });
+  } catch (error) {
+    overlay.textContent = error.message;
+    setStatus('连接失败', true);
+    return;
+  }
+  const session = { connection, firstFrame: false, authFailure: '' };
+  session.watchdog = createDesktopWatchdog({
+    probe: () => RFB.messages.fbUpdateRequest(connection._sock, false, 0, 0, 1, 1),
+    fail: message => connectionFailed(session, message)
+  });
+  active = session;
+  rfb = connection;
+  observeFrames(session, connection);
+  connection.scaleViewport = scaleViewport;
+  connection.resizeSession = false;
+  connection.showDotCursor = true;
+  connection.viewOnly = viewOnly;
   configureQuality();
-  rfb.addEventListener('connect', () => {
+  connection.addEventListener('connect', () => {
+    if (active !== session) return;
+    session.watchdog.connected();
     setStatus('等待首帧...');
+    overlay.textContent = '正在等待远程桌面首帧...';
     lastClipboardText = null;
     sendLocalClipboard();
   });
-  rfb.addEventListener('disconnect', event => {
-    overlay.classList.remove('hidden');
-    setStatus(event.detail?.clean ? '已断开' : '连接中断', !event.detail?.clean);
+  connection.addEventListener('disconnect', () => {
+    connectionFailed(session, session.authFailure || '连接中断', !session.authFailure);
   });
-  rfb.addEventListener('credentialsrequired', () => setStatus('等待 VNC 密码...'));
-  rfb.addEventListener('clipboard', receiveRemoteClipboard);
+  const authenticationFailed = message => {
+    session.authFailure = message;
+    queueMicrotask(() => connectionFailed(session, message, false));
+  };
+  connection.addEventListener('securityfailure', () => authenticationFailed('VNC 身份验证失败'));
+  connection.addEventListener('credentialsrequired', () => authenticationFailed('VNC 需要额外的凭据'));
+  connection.addEventListener('clipboard', receiveRemoteClipboard);
 }
 
-document.querySelectorAll('[data-quality]').forEach(button => button.addEventListener('click', () => {
+qualityButtons.forEach(button => button.addEventListener('click', () => {
+  if (selectedQuality === button.dataset.quality) return;
   selectedQuality = button.dataset.quality;
-  document.querySelectorAll('[data-quality]').forEach(item => item.classList.toggle('active', item === button));
+  qualityButtons.forEach(item => setPressed(item, item === button));
   configureQuality();
+  if (active?.connection._rfbConnectionState === 'connected') {
+    active.manualRefresh = ['hd', 'lossless'].includes(selectedQuality);
+    requestManualQualityRefresh(active);
+  }
 }));
 document.querySelector('#scale').addEventListener('click', event => {
-  if (!rfb) return;
-  rfb.scaleViewport = !rfb.scaleViewport;
-  event.currentTarget.classList.toggle('active', rfb.scaleViewport);
-  event.currentTarget.textContent = rfb.scaleViewport ? '缩放' : '原始尺寸';
+  scaleViewport = !scaleViewport;
+  if (rfb) rfb.scaleViewport = scaleViewport;
+  setPressed(event.currentTarget, scaleViewport);
+  event.currentTarget.querySelector('span').textContent = scaleViewport ? '适应窗口' : '原始尺寸';
 });
 document.querySelector('#view-only').addEventListener('click', event => {
-  if (!rfb) return;
-  rfb.viewOnly = !rfb.viewOnly;
-  event.currentTarget.classList.toggle('active', rfb.viewOnly);
-  event.currentTarget.textContent = rfb.viewOnly ? '只读中' : '只读';
+  viewOnly = !viewOnly;
+  if (rfb) rfb.viewOnly = viewOnly;
+  setPressed(event.currentTarget, viewOnly);
+  event.currentTarget.querySelector('span').textContent = viewOnly ? '只读中' : '只读';
 });
 document.querySelector('#clipboard').addEventListener('click', event => {
   clipboardSharing = !clipboardSharing;
   lastClipboardText = null;
   pendingRemoteClipboard = null;
-  event.currentTarget.classList.toggle('active', clipboardSharing);
-  event.currentTarget.textContent = clipboardSharing ? '剪贴板已共享' : '共享剪贴板';
+  setPressed(event.currentTarget, clipboardSharing);
+  event.currentTarget.querySelector('span').textContent = clipboardSharing ? '已共享剪贴板' : '共享剪贴板';
   if (clipboardSharing) sendLocalClipboard();
 });
-document.querySelector('#reconnect').addEventListener('click', connect);
-document.querySelector('#fullscreen').addEventListener('click', () => document.documentElement.requestFullscreen?.());
+document.querySelector('#reconnect').addEventListener('click', () => { retryUsed = false; connect(); });
+document.querySelector('#fullscreen').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+});
 document.querySelector('#close').addEventListener('click', () => window.hustermVnc.close());
 const clipboardTimer = setInterval(sendLocalClipboard, 700);
-window.addEventListener('focus', sendLocalClipboard);
-window.addEventListener('beforeunload', () => { clearInterval(clipboardTimer); try { rfb?.disconnect(); } catch {} });
+const checkDesktop = () => active?.watchdog.poll();
+const watchdogTimer = setInterval(checkDesktop, 2_000);
+window.addEventListener('focus', () => { checkDesktop(); sendLocalClipboard(); });
+window.addEventListener('beforeunload', () => {
+  clearInterval(clipboardTimer);
+  clearInterval(watchdogTimer);
+  clearTimeout(retryTimer);
+  retireConnection();
+});
 
 try {
+  window.hustermVnc.onTunnelEnded(showTunnelEnded);
   config = await window.hustermVnc.config();
+  if (config?.sessionName) {
+    const title = document.querySelector('.title');
+    title.textContent = title.title = config.sessionName;
+    document.title = `${config.sessionName} · HUSTerm 远程桌面`;
+  }
   selectedQuality = config?.quality || selectedQuality;
-  document.querySelectorAll('[data-quality]').forEach(button => button.classList.toggle('active', button.dataset.quality === selectedQuality));
-  connect();
+  qualityButtons.forEach(button => setPressed(button, button.dataset.quality === selectedQuality));
+  if (config?.tunnelEnded) showTunnelEnded();
+  else connect();
 } catch (error) {
   overlay.textContent = error.message;
   setStatus('连接失败', true);

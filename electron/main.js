@@ -3,8 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, clipboard } = require('electron');
-const net = require('node:net');
-const { WebSocketServer } = require('ws');
+const { openDesktopBridge } = require('./desktop-bridge');
 const { JsonStore, migrateLegacyStoreFiles } = require('./store');
 const { ProcessManager } = require('./process-manager');
 const {
@@ -165,12 +164,19 @@ if (process.env.NODE_ENV === 'test' && process.env.HUSTERM_TEST_USER_DATA) {
 
 const send = (channel, payload) => {
   if (channel === 'terminal:exit') xQuartzInstallGate.release(payload?.id);
-  if (channel === 'tunnel:state' && payload?.id && payload.running === false && payload.connecting === false) {
-    const stopTimer = desktopTunnelStopTimers.get(payload.id);
-    if (stopTimer) clearTimeout(stopTimer);
-    desktopTunnelStopTimers.delete(payload.id);
+  if (channel === 'tunnel:state' && payload?.id && payload.running === false && !payload.connecting) {
+    cancelDesktopTunnelStop(payload.id);
     const viewer = desktopViewers.get(payload.id);
-    if (viewer) closeDesktopViewer(viewer, { destroyWindow: true, tunnelAlreadyStopped: true });
+    if (viewer && payload.connecting === false) closeDesktopViewer(viewer, { destroyWindow: true, tunnelAlreadyStopped: true });
+    else if (viewer) {
+      // Keep the window and its error visible without allowing Reconnect to
+      // dial the potentially recycled local tunnel port after SSH exits.
+      viewer.tunnelEnded = true;
+      const config = desktopViewerConfigs.get(viewer.webContentsId);
+      if (config) config.tunnelEnded = true;
+      if (viewer.window && !viewer.window.isDestroyed()) viewer.window.webContents.send('desktop:viewer-tunnel-ended');
+      viewer.bridge.close();
+    }
   }
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 };
@@ -232,10 +238,7 @@ function closeDesktopViewer(viewer, options = {}) {
   const ownsTunnel = desktopViewers.get(viewer.tunnelId) === viewer;
   if (ownsTunnel) desktopViewers.delete(viewer.tunnelId);
   if (viewer.webContentsId !== undefined) desktopViewerConfigs.delete(viewer.webContentsId);
-  try { viewer.wss.close(); } catch { /* Best effort. */ }
-  for (const socket of viewer.sockets) socket.destroy?.();
-  viewer.sockets.clear();
-  try { viewer.wss._server?.close?.(); } catch { /* Best effort. */ }
+  viewer.bridge.close();
   if (options.destroyWindow && viewer.window && !viewer.window.isDestroyed()) viewer.window.destroy();
   if (!ownsTunnel || !viewer.tunnelId) return;
   if (options.stopTunnel) stopDesktopTunnel(viewer.tunnelId);
@@ -246,53 +249,36 @@ async function openLinuxDesktopViewer(tunnelId, quality) {
   if (typeof tunnelId !== 'string' || !tunnelId) throw new Error('Invalid desktop tunnel id');
   cancelDesktopTunnelStop(tunnelId);
   const existing = desktopViewers.get(tunnelId);
+  if (existing?.opening) await existing.opening;
   if (existing?.window && !existing.window.isDestroyed()) {
     existing.window.focus();
     return { opened: true, reused: true };
   }
   const endpoint = processes.getDesktopEndpoint(tunnelId);
-  const defaultQuality = endpoint.route === 'direct' ? 'lossless' : 'balanced';
-  if (!['smooth', 'balanced', 'hd', 'lossless'].includes(quality)) quality = defaultQuality;
-  const token = crypto.randomBytes(24).toString('hex');
-  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0, path: `/vnc/${token}`, maxPayload: 8 * 1024 * 1024 });
-  const sockets = new Set();
-  wss.on('connection', (ws) => {
-    const tcp = net.connect(endpoint.port, endpoint.host);
-    sockets.add(tcp);
-    ws.binaryType = 'nodebuffer';
-    let finished = false;
-    let paused = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      sockets.delete(tcp);
-      tcp.destroy();
-      try { ws.close(); } catch {}
-    };
-    tcp.on('data', data => {
-      if (ws.readyState !== 1) return;
-      if (ws.bufferedAmount > 8 * 1024 * 1024) { tcp.pause(); paused = true; }
-      ws.send(data, error => {
-        if (error) return finish();
-        if (paused && ws.bufferedAmount < 2 * 1024 * 1024 && !finished) { paused = false; tcp.resume(); }
-      });
-    });
-    tcp.on('error', finish); tcp.on('close', finish);
-    ws.on('message', data => { if (tcp.writable && Buffer.byteLength(data) <= 8 * 1024 * 1024) tcp.write(data); });
-    ws.on('close', finish); ws.on('error', finish);
-  });
-  await new Promise((resolve, reject) => { wss.once('listening', resolve); wss.once('error', reject); });
-  const address = wss.address();
-  const wsPort = typeof address === 'object' && address ? address.port : 0;
-  if (!wsPort) { wss.close(); throw new Error('Unable to start local VNC proxy'); }
+  if (!['smooth', 'balanced', 'hd', 'lossless'].includes(quality)) quality = 'balanced';
+  const proxyPath = `/vnc/${crypto.randomBytes(24).toString('hex')}`;
+  const bridge = openDesktopBridge(endpoint, proxyPath);
   const viewer = {
-    tunnelId, wss, sockets,
+    tunnelId, bridge,
     window: null,
     webContentsId: undefined,
-    closed: false,
-    config: { wsUrl: `ws://127.0.0.1:${wsPort}/vnc/${token}`, password: endpoint.password, quality, route: endpoint.route }
+    closed: false
   };
+  desktopViewers.set(tunnelId, viewer);
+  viewer.opening = createDesktopViewerWindow(viewer, endpoint, proxyPath, quality);
   try {
+    await viewer.opening;
+    return { opened: true, reused: false };
+  } finally {
+    viewer.opening = null;
+  }
+}
+
+async function createDesktopViewerWindow(viewer, endpoint, proxyPath, quality) {
+  try {
+    const wsPort = await viewer.bridge.ready;
+    if (viewer.closed || viewer.tunnelEnded) throw new Error('Local desktop viewer closed before it was ready');
+    const sessionName = endpoint.sessionId && store.data.sessions.find(item => item.id === endpoint.sessionId)?.name;
     const viewerWindow = new BrowserWindow({
       width: 1440, height: 900, minWidth: 720, minHeight: 480,
       title: 'HUSTerm Linux Desktop', backgroundColor: '#111416',
@@ -304,11 +290,11 @@ async function openLinuxDesktopViewer(tunnelId, quality) {
     viewer.window = viewerWindow;
     restrictWindowNavigation(viewerWindow);
     viewer.webContentsId = viewerWindow.webContents.id;
-    desktopViewers.set(tunnelId, viewer);
-    desktopViewerConfigs.set(viewerWindow.webContents.id, viewer.config);
+    desktopViewerConfigs.set(viewer.webContentsId, {
+      wsUrl: `ws://127.0.0.1:${wsPort}${proxyPath}`, password: endpoint.password, quality, route: endpoint.route, sessionName
+    });
     viewerWindow.on('closed', () => closeDesktopViewer(viewer));
     await viewerWindow.loadFile(path.join(__dirname, '..', 'renderer', 'vnc.html'));
-    return { opened: true, reused: false };
   } catch (error) {
     closeDesktopViewer(viewer, { stopTunnel: true, destroyWindow: true });
     throw error;

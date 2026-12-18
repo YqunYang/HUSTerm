@@ -3,33 +3,33 @@
 ## Supported system
 
 - macOS 13 or newer
-- Apple Silicon: M1, M2, M3, or M4 family
+- Apple Silicon (arm64)
 - Network access to the target services
 - XQuartz only when X11 forwarding is used
 
-HUSTerm is a macOS desktop application, not an iOS application. Intel Mac builds are not part of the `v1.0.1` release.
+HUSTerm is a macOS desktop application, not an iOS application. Intel Mac builds are not included. To upgrade, quit HUSTerm before replacing it in Applications.
 
 ## Install from DMG
 
-1. Download `HUSTerm-1.0.1-arm64.dmg` and `SHA256SUMS.txt` from the same GitHub release.
+1. Download `HUSTerm-1.0.3-arm64.dmg` and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/YqunYang/HUSTerm/releases/tag/v1.0.3).
 2. Verify the checksum:
 
    ```bash
-   shasum -a 256 HUSTerm-1.0.1-arm64.dmg
+   shasum -a 256 HUSTerm-1.0.3-arm64.dmg
    ```
 
-3. Open the DMG and drag HUSTerm into Applications.
+3. Check that the hash matches the DMG entry in `SHA256SUMS.txt`. Open the DMG and drag HUSTerm into Applications.
 4. Open HUSTerm from Finder.
 
 ## Install from ZIP
 
-1. Download and verify `HUSTerm-1.0.1-arm64.zip`.
+1. Download and verify `HUSTerm-1.0.3-arm64.zip` against its entry in `SHA256SUMS.txt`.
 2. Extract it and move `HUSTerm.app` to Applications.
 3. Open HUSTerm from Finder.
 
 ## Gatekeeper notice
 
-The `v1.0.1` community artifacts are ad-hoc signed but not Apple-notarized. If macOS blocks the first launch:
+The community artifacts are ad-hoc signed but not Apple-notarized. If macOS blocks the first launch:
 
 1. Control-click or right-click HUSTerm in Finder and choose **Open**.
 2. Confirm **Open** in the system dialog.

@@ -1031,6 +1031,7 @@ class ProcessManager {
     return {
       host: '127.0.0.1',
       port: child.hustermDesktopPort,
+      sessionId: child.hustermDesktopKey?.startsWith('linux-full:') ? child.hustermDesktopKey.slice('linux-full:'.length) : undefined,
       password: child.hustermDesktopPassword || '',
       route: child.hustermDesktopRoute || 'jump'
     };
