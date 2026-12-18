@@ -19,7 +19,15 @@ if [[ -e "$release_dir" ]]; then
 fi
 
 npm run release:verify
-npx electron-builder --mac dir --arm64
+electron_dist="node_modules/electron/dist"
+electron_plist="$electron_dist/Electron.app/Contents/Info.plist"
+expected_electron="$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")"
+if [[ "$(plutil -extract CFBundleShortVersionString raw "$electron_plist")" != "$expected_electron" ]]; then
+  print -u2 'Installed Electron does not match package-lock.json. Run npm ci before packaging.'
+  exit 1
+fi
+lipo "$electron_dist/Electron.app/Contents/MacOS/Electron" -verify_arch arm64
+npx electron-builder --mac dir --arm64 --publish never -c.electronDist="$electron_dist"
 
 app_path="$project_dir/dist/mac-arm64/HUSTerm.app"
 if [[ ! -d "$app_path" ]]; then
